@@ -26,6 +26,8 @@ export default function Setup2FAPage() {
 
   const [qrSvg, setQrSvg] = useState<string>('');
   const [secret, setSecret] = useState<string>('');
+  const [otpUri, setOtpUri] = useState<string>('');
+  const [copied, setCopied] = useState(false);
   const [factorId, setFactorId] = useState<string>('');
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
@@ -87,6 +89,7 @@ export default function Setup2FAPage() {
         if (mounted) {
           setQrSvg(data.totp.qr_code);
           setSecret(data.totp.secret);
+          setOtpUri(data.totp.uri);
           setFactorId(data.id);
           setLoading(false);
         }
@@ -102,6 +105,28 @@ export default function Setup2FAPage() {
     enroll();
     return () => { mounted = false; };
   }, [supabase, router]);
+
+  // Copia a chave do 2FA. A API de clipboard pode falhar (permissão,
+  // navegador antigo); aí cai no jeito antigo de selecionar e copiar.
+  async function copySecret() {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(secret);
+      ok = true;
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = secret;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      ta.remove();
+    }
+    setCopied(ok);
+    if (ok) setTimeout(() => setCopied(false), 2500);
+  }
 
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
@@ -259,26 +284,61 @@ export default function Setup2FAPage() {
             }}
           />
 
-          <div style={{ marginBottom: 16, fontSize: '.85rem' }}>
-            <p className="login-sub" style={{ margin: '0 0 6px' }}>
-              Não consegue escanear? Digite esta chave no app:
+          {/*
+            Chave manual. Antes era um texto pequeno e apagado, sem botão e
+            sem aviso de cópia — e quem abre o site no próprio celular não tem
+            como escanear a tela. Agora: chave legível em blocos de 4, botão
+            "Copiar chave" com confirmação e, no celular, "Abrir no app
+            autenticador" (link otpauth:// que o Google Authenticator abre).
+          */}
+          <div style={{ marginBottom: 16 }}>
+            <p className="login-sub" style={{ margin: '0 0 8px' }}>
+              No celular ou sem câmera? Copie a chave e cole no app autenticador:
             </p>
-            <code
-              onClick={() => { navigator.clipboard?.writeText(secret).catch(() => {}); }}
-              title="Clique para copiar"
+            <div
+              aria-label="Chave do 2FA"
               style={{
-                display: 'block',
-                padding: 10,
-                background: 'var(--bg-2)',
-                borderRadius: 6,
-                wordBreak: 'break-all',
-                letterSpacing: '.08em',
-                cursor: 'pointer',
+                padding: '12px 14px',
+                background: 'var(--surface)',
+                border: '1px solid var(--border-strong)',
+                borderRadius: 12,
+                fontFamily: 'var(--font-mono)',
+                fontSize: '.95rem',
+                fontWeight: 600,
+                color: 'var(--text-1)',
+                letterSpacing: '.06em',
+                wordSpacing: '.2em',
+                overflowWrap: 'normal',
+                textAlign: 'center',
                 userSelect: 'all',
               }}
             >
-              {secret || '—'}
-            </code>
+              {secret ? secret.match(/.{1,4}/g)?.join(' ') : '—'}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={copySecret}
+                disabled={!secret}
+                style={{ flex: 1, marginTop: 0, minWidth: 140 }}
+              >
+                {copied ? 'Chave copiada ✓' : 'Copiar chave'}
+              </button>
+              {otpUri && (
+                <a
+                  className="btn btn-ghost"
+                  href={otpUri}
+                  style={{ flex: 1, marginTop: 0, minWidth: 140, textAlign: 'center' }}
+                >
+                  Abrir no app autenticador
+                </a>
+              )}
+            </div>
+            <p className="login-sub" style={{ margin: '8px 0 0', fontSize: '.78rem' }}>
+              No app: toque em <strong>+</strong> → <strong>Inserir chave de configuração</strong>, cole a chave e
+              escolha <strong>Baseada no tempo</strong>.
+            </p>
           </div>
 
           <form onSubmit={handleVerify}>
